@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: milsecure-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-milsecure}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-milsecure_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-milsecure}
+    ports:
+      - "5432:5432"
+    volumes:
+      - milsecure_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-milsecure} -d ${POSTGRES_DB:-milsecure}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: milsecure-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-milsecure}:${POSTGRES_PASSWORD:-milsecure_dev_pass}@db:5432/${POSTGRES_DB:-milsecure}
+      SECRET_KEY: ${SECRET_KEY:-dev-only-change-in-production-milsecure-key-123456}
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+      COOKIE_SECURE: "false"
+      ENVIRONMENT: development
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head && python -m app.db.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: milsecure-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api/v1
+    ports:
+      - "5173:5173"
+
+volumes:
+  milsecure_pgdata:
