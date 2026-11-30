@@ -127,6 +127,7 @@ export function DocumentsPage() {
   };
 
   const openCreateModal = () => {
+    createMutation.reset();
     setFormState({
       title: "",
       description: "",
@@ -138,6 +139,7 @@ export function DocumentsPage() {
   };
 
   const openEditModal = (doc: DocumentListItem) => {
+    updateMutation.reset();
     setFormState({
       title: doc.title,
       description: doc.description,
@@ -148,10 +150,23 @@ export function DocumentsPage() {
     setEditTarget(doc);
   };
 
+  const isWriteDownCreateBlocked = Boolean(
+    currentUser && formState.classification_level < currentUser.clearance_level
+  );
+  const isWriteDownEditBlocked = Boolean(
+    currentUser && editTarget && currentUser.clearance_level > editTarget.classification_level
+  );
+
+  const canReadDocMac = (doc: DocumentListItem) =>
+    Boolean(currentUser && currentUser.clearance_level >= doc.classification_level);
+
+  const canWriteDocMac = (doc: DocumentListItem) =>
+    Boolean(currentUser && currentUser.clearance_level <= doc.classification_level);
+
   const canModifyDoc = (doc: DocumentListItem) => {
     if (!currentUser || currentUser.role === "AUDITOR") return false;
-    if (currentUser.role === "STAFF") return doc.owner_id === currentUser.id;
-    return true;
+    if (currentUser.role === "STAFF" && doc.owner_id !== currentUser.id) return false;
+    return canWriteDocMac(doc);
   };
 
   return (
@@ -241,6 +256,7 @@ export function DocumentsPage() {
                   <tr>
                     <th className="px-4 py-3">Nomi</th>
                     <th className="px-4 py-3">Tasnif darajasi</th>
+                    <th className="px-4 py-3">MAC huquqlari</th>
                     <th className="px-4 py-3">Muallif</th>
                     <th className="px-4 py-3">Holat</th>
                     <th className="px-4 py-3">Sana</th>
@@ -248,7 +264,10 @@ export function DocumentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {docsQuery.data.items.map((doc) => (
+                  {docsQuery.data.items.map((doc) => {
+                    const readAllow = canReadDocMac(doc);
+                    const writeAllow = canModifyDoc(doc);
+                    return (
                     <tr key={doc.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
                         <button
@@ -263,6 +282,28 @@ export function DocumentsPage() {
                       <td className="px-4 py-3 whitespace-nowrap">
                         <ClassificationBadge level={doc.classification_level} />
                       </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                          <span
+                            className={`px-2 py-0.5 rounded-md border ${
+                              readAllow
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-red-50 text-red-700 border-red-200"
+                            }`}
+                          >
+                            O‘qish: {readAllow ? "ALLOW" : "DENY"}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-md border ${
+                              writeAllow
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-red-50 text-red-700 border-red-200"
+                            }`}
+                          >
+                            Yozish: {writeAllow ? "ALLOW" : "DENY"}
+                          </span>
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-xs text-slate-700">{doc.owner_name}</td>
                       <td className="px-4 py-3 text-xs text-slate-600">
                         {STATUS_LABELS[doc.status] ?? doc.status}
@@ -275,12 +316,20 @@ export function DocumentsPage() {
                           <button
                             type="button"
                             onClick={() => openDocument(doc)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-blue-50 hover:text-blue-600"
-                            title="Hujjatni ochish (MAC tekshiruvi)"
+                            className={`p-1.5 rounded-lg ${
+                              readAllow
+                                ? "text-slate-500 hover:bg-blue-50 hover:text-blue-600"
+                                : "text-red-500 hover:bg-red-50"
+                            }`}
+                            title={
+                              readAllow
+                                ? "Hujjatni ochish (O‘qish ruxsat etilgan)"
+                                : "No Read Up — o‘qish rad etiladi (tekshirish)"
+                            }
                           >
-                            <Eye className="h-4 w-4" />
+                            {readAllow ? <Eye className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
                           </button>
-                          {canModifyDoc(doc) && (
+                          {writeAllow ? (
                             <>
                               <button
                                 type="button"
@@ -299,11 +348,23 @@ export function DocumentsPage() {
                                 <Trash2 className="h-4 w-4" />
                               </button>
                             </>
+                          ) : (
+                            !canWriteDocMac(doc) &&
+                            currentUser?.role !== "AUDITOR" && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 text-slate-500 text-[11px] font-medium"
+                                title={`No Write Down: ${currentUser?.clearance_level}-daraja ${doc.classification_level}-darajaga yoza olmaydi`}
+                              >
+                                <Lock className="h-3 w-3" />
+                                No Write Down
+                              </span>
+                            )
                           )}
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -382,7 +443,10 @@ export function DocumentsPage() {
       {/* Create Document Modal */}
       <Modal
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          createMutation.reset();
+          setCreateOpen(false);
+        }}
         title="Yangi hujjat yaratish"
         subtitle="Bell-LaPadula No Write Down: ruxsat darajangizdan past tasnifga yozish taqiqlanadi"
         maxWidth="max-w-xl"
@@ -394,6 +458,23 @@ export function DocumentsPage() {
           }}
           className="space-y-4"
         >
+          {isWriteDownCreateBlocked && currentUser && (
+            <div className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 p-3.5 text-xs text-red-800">
+              <ShieldX className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold">No Write Down ogohlantirishi</div>
+                <p className="mt-0.5">
+                  Sizning ruxsat darajangiz ({currentUser.clearance_level}-daraja) tanlangan tasniflash darajasidan (
+                  {formState.classification_level}-daraja) yuqori. Yuborilganda backend MAC dvigateli buni rad etadi.
+                </p>
+              </div>
+            </div>
+          )}
+          {createMutation.isError && (
+            <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-800">
+              {createMutation.error.message}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Hujjat nomi</label>
             <input
@@ -424,10 +505,20 @@ export function DocumentsPage() {
                 }
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white"
               >
-                <option value={1}>1 — Ochiq</option>
-                <option value={2}>2 — Xizmat uchun</option>
-                <option value={3}>3 — Maxfiy</option>
-                <option value={4}>4 — O‘ta maxfiy</option>
+                {[
+                  { lvl: 1, label: "1 — Ochiq" },
+                  { lvl: 2, label: "2 — Xizmat uchun" },
+                  { lvl: 3, label: "3 — Maxfiy" },
+                  { lvl: 4, label: "4 — O‘ta maxfiy" },
+                ].map((opt) => {
+                  const blocked = Boolean(currentUser && opt.lvl < currentUser.clearance_level);
+                  return (
+                    <option key={opt.lvl} value={opt.lvl} disabled={blocked}>
+                      {opt.label}
+                      {blocked ? " (No Write Down — taqiqlangan)" : ""}
+                    </option>
+                  );
+                })}
               </select>
             </div>
             <div>
@@ -477,7 +568,10 @@ export function DocumentsPage() {
       {/* Edit Document Modal */}
       <Modal
         open={Boolean(editTarget)}
-        onClose={() => setEditTarget(null)}
+        onClose={() => {
+          updateMutation.reset();
+          setEditTarget(null);
+        }}
         title="Hujjatni tahrirlash"
         subtitle="Tahrirlash No Write Down qoidasiga bo‘ysunadi"
         maxWidth="max-w-xl"
@@ -499,46 +593,80 @@ export function DocumentsPage() {
             }}
             className="space-y-4"
           >
+            {isWriteDownEditBlocked && currentUser && (
+              <div className="flex items-start gap-3 rounded-xl bg-red-50 border border-red-200 p-4 text-xs text-red-900">
+                <ShieldX className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-extrabold text-red-800">
+                    TAHRIRLASH RAD ETILDI — No Write Down (★-xossa)
+                  </div>
+                  <p className="mt-1">
+                    Sizning ruxsat darajangiz ({currentUser.clearance_level}-daraja) ushbu hujjat darajasidan (
+                    {editTarget.classification_level}-daraja) yuqori. Bell–LaPadula qoidasiga ko‘ra yuqori darajadagi
+                    foydalanuvchi quyi darajadagi hujjatga yoza olmaydi.
+                  </p>
+                </div>
+              </div>
+            )}
+            {updateMutation.isError && (
+              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs font-medium text-red-800">
+                {updateMutation.error.message}
+              </div>
+            )}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Hujjat nomi</label>
               <input
                 required
+                disabled={isWriteDownEditBlocked}
                 value={formState.title}
                 onChange={(e) => setFormState({ ...formState, title: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Tavsif</label>
               <input
                 required
+                disabled={isWriteDownEditBlocked}
                 value={formState.description}
                 onChange={(e) => setFormState({ ...formState, description: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Tasnif darajasi</label>
                 <select
+                  disabled={isWriteDownEditBlocked}
                   value={formState.classification_level}
                   onChange={(e) =>
                     setFormState({ ...formState, classification_level: Number(e.target.value) })
                   }
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white disabled:bg-slate-100 disabled:text-slate-500"
                 >
-                  <option value={1}>1 — Ochiq</option>
-                  <option value={2}>2 — Xizmat uchun</option>
-                  <option value={3}>3 — Maxfiy</option>
-                  <option value={4}>4 — O‘ta maxfiy</option>
+                  {[
+                    { lvl: 1, label: "1 — Ochiq" },
+                    { lvl: 2, label: "2 — Xizmat uchun" },
+                    { lvl: 3, label: "3 — Maxfiy" },
+                    { lvl: 4, label: "4 — O‘ta maxfiy" },
+                  ].map((opt) => {
+                    const blocked = Boolean(currentUser && opt.lvl < currentUser.clearance_level);
+                    return (
+                      <option key={opt.lvl} value={opt.lvl} disabled={blocked}>
+                        {opt.label}
+                        {blocked ? " (No Write Down — taqiqlangan)" : ""}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Holat</label>
                 <select
+                  disabled={isWriteDownEditBlocked}
                   value={formState.status}
                   onChange={(e) => setFormState({ ...formState, status: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white disabled:bg-slate-100 disabled:text-slate-500"
                 >
                   <option value="ACTIVE">Faol</option>
                   <option value="DRAFT">Qoralama</option>
@@ -552,23 +680,27 @@ export function DocumentsPage() {
               </label>
               <textarea
                 rows={4}
+                disabled={isWriteDownEditBlocked}
                 value={formState.content}
                 onChange={(e) => setFormState({ ...formState, content: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditTarget(null)}
+                onClick={() => {
+                  updateMutation.reset();
+                  setEditTarget(null);
+                }}
                 className="px-4 py-2 text-sm border border-slate-300 rounded-xl"
               >
                 Bekor qilish
               </button>
               <button
                 type="submit"
-                disabled={updateMutation.isPending}
-                className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl"
+                disabled={isWriteDownEditBlocked || updateMutation.isPending}
+                className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {updateMutation.isPending ? "Saqlanmoqda..." : "Saqlash"}
               </button>

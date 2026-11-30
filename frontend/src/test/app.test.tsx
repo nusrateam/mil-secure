@@ -208,4 +208,59 @@ describe("MIL-SECURE Frontend Core Flows", () => {
     expect(await screen.findByText("ACCESS_DENIED")).toBeInTheDocument();
     expect(screen.getByText("No Read Up qoidasi buzildi")).toBeInTheDocument();
   });
+
+  it("enforces Bell-LaPadula read/write permissions in documents UI", async () => {
+    vi.spyOn(api.auth, "me").mockResolvedValue(mockAdmin);
+    vi.spyOn(api.analytics, "overview").mockResolvedValue({
+      total_users: 13,
+      active_users: 12,
+      total_documents: 2,
+      pending_requests: 0,
+      allowed_actions: 5,
+      denied_actions: 1,
+      documents_by_classification: [],
+      recent_events: [],
+      activity_by_user: [],
+    });
+    vi.spyOn(api.documents, "list").mockResolvedValue({
+      items: [
+        {
+          id: 24,
+          title: "Level 2 Doc",
+          description: "Lower doc",
+          classification_level: 2,
+          classification_name: "XIZMAT UCHUN",
+          owner_id: 3,
+          owner_name: "Staff",
+          status: "ACTIVE",
+          created_at: "2026-11-27T08:00:00Z",
+          updated_at: "2026-11-27T08:00:00Z",
+        },
+        {
+          id: 26,
+          title: "Level 4 Doc",
+          description: "Top secret doc",
+          classification_level: 4,
+          classification_name: "O‘TA MAXFIY",
+          owner_id: 1,
+          owner_name: "Admin",
+          status: "ACTIVE",
+          created_at: "2026-11-27T08:00:00Z",
+          updated_at: "2026-11-27T08:00:00Z",
+        },
+      ],
+      total: 2,
+      page: 1,
+      page_size: 10,
+    });
+
+    renderAt("/documents");
+    expect(await screen.findByText("Level 2 Doc")).toBeInTheDocument();
+    // Level 4 admin can read both (2x O‘qish: ALLOW), cannot write Level 2 (Yozish: DENY), can write Level 4 (Yozish: ALLOW)
+    expect(screen.getAllByText("O‘qish: ALLOW")).toHaveLength(2);
+    expect(screen.getByText("Yozish: DENY")).toBeInTheDocument();
+    expect(screen.getByText("Yozish: ALLOW")).toBeInTheDocument();
+    expect(screen.getByText("No Write Down")).toBeInTheDocument();
+    expect(screen.getAllByTitle("Tahrirlash")).toHaveLength(1);
+  });
 });
