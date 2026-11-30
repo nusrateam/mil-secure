@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "mil-secure-backend"
 version = "1.0.0"
@@ -20,6 +24,10 @@ dev = [
     "pytest>=8.3.0",
     "httpx>=0.27.0",
 ]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
